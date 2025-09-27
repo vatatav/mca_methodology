@@ -1,0 +1,43 @@
+name: Monthly Log Archive
+
+on:
+  schedule:
+    - cron: '0 3 1 * *' # 03:00 UTC on the 1st of each month
+  workflow_dispatch: {}
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    # Artifact naming example (for contract check): logs-2025-01.tar.gz
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compute previous month
+        id: dates
+        shell: pwsh
+        run: |
+          $now = Get-Date -AsUTC
+          $firstOfThisMonth = Get-Date -Year $now.Year -Month $now.Month -Day 1
+          $prevMonthEnd = $firstOfThisMonth.AddDays(-1)
+          $prevMonthStart = Get-Date -Year $prevMonthEnd.Year -Month $prevMonthEnd.Month -Day 1
+          "start=$($prevMonthStart.ToString('yyyy-MM-dd'))" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "end=$($prevMonthEnd.ToString('yyyy-MM-dd'))" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "tag=logs-$($prevMonthStart.ToString('yyyy-MM'))" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "archive=logs-$($prevMonthStart.ToString('yyyy-MM')).tar.gz" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Archive previous month logs
+        shell: pwsh
+        run: |
+          ./scripts/archive-logs.ps1 -StartDate "${{ steps.dates.outputs.start }}" -EndDate "${{ steps.dates.outputs.end }}" -OutputPath "./${{ steps.dates.outputs.archive }}" -ManifestPath "./manifest.json"
+
+      - name: Create GitHub Release and upload assets
+        uses: softprops/action-gh-release@v1
+        with:
+          tag_name: ${{ steps.dates.outputs.tag }}
+          name: ${{ steps.dates.outputs.tag }}
+          files: |
+            ${{ steps.dates.outputs.archive }}
+            manifest.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
